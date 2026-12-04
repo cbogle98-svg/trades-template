@@ -1,0 +1,3 @@
+# Reviewed set:html uses (raw HTML, no escaping). Each line is "path: trimmed source line".
+# Add a line only after confirming the injected value never contains visitor-supplied data.
+src/layouts/Layout.astro: {!isDemo && <script type="application/ld+json" set:html={JSON.stringify(businessSchema)} />}

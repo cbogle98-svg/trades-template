@@ -4,9 +4,12 @@
 # CSP is Report-Only for now so real violations show up in browser consoles
 # without breaking the page. Flip to `Content-Security-Policy` once the
 # allowlist is confirmed stable.
+#
+# HSTS leaves out includeSubDomains: a client's other subdomains (email tools,
+# older services) may not serve HTTPS.
 
 /*
-  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Strict-Transport-Security: max-age=31536000
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin

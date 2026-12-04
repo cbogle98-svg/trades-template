@@ -1,0 +1,64 @@
+name: Security scan
+
+# Gitleaks over the full git history, plus a check that every set:html (Astro's
+# raw-HTML escape hatch) has been reviewed. The jobs get a read-only token and
+# no secrets, so a compromised tool here has nothing to steal.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 11 * * 1" # weekly, so new Gitleaks rules also sweep old commits
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Gitleaks (pinned version, checksum-verified)
+        env:
+          GITLEAKS_VERSION: "8.30.1"
+          GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+
+      - name: Scan git history
+        run: '"$RUNNER_TEMP/gitleaks" git . --redact --no-banner --verbose'
+
+  raw-html:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Check set:html uses against the allowlist
+        # set:html skips Astro's escaping, so untrusted data there is an XSS hole.
+        # Each reviewed use is listed in .github/set-html-allowlist.txt as
+        # "path: trimmed source line".
+        run: |
+          status=0
+          while IFS= read -r hit; do
+            file="${hit%%:*}"
+            rest="${hit#*:}"
+            line="$(printf '%s' "${rest#*:}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+            if ! grep -qxF -- "$file: $line" .github/set-html-allowlist.txt 2>/dev/null; then
+              echo "::error file=$file::Unreviewed set:html. Confirm the data is trusted, then add this line to .github/set-html-allowlist.txt: $file: $line"
+              status=1
+            fi
+          done < <(git grep -n -I 'set:html' -- '*.astro' '*.mdx' || true)
+          exit $status
